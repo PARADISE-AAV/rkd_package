@@ -165,6 +165,20 @@ reorder_iv_columns <- function(df, prefix, extra_suffixes = character(0)) {
 #' @param max_days max days
 #' 
 update_iv_doses <- function(df, prefix, max_days) {
+  
+  dose_dates <- grep(
+    paste0("^", prefix, "_[0-9]+_dose_date$"),
+    names(df),
+    value = TRUE
+  )
+  
+  dose_numbers <- as.numeric(
+    sub(paste0("^", prefix, "_([0-9]+)_dose_date$"), "\\1", dose_dates)
+  )
+  
+  dose_dates <- dose_dates[order(dose_numbers)]
+  
+  
   df %>%
     group_by(RKD.ID) %>%
     group_modify(function(g, key) {
