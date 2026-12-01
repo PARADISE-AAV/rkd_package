@@ -4,16 +4,12 @@
 \alias{update_iv_doses}
 \title{update_iv_doses}
 \usage{
-update_iv_doses(df, prefix, base_dose, target_dose, max_days)
+update_iv_doses(df, prefix, max_days)
 }
 \arguments{
 \item{df}{dataframe}
 
 \item{prefix}{prefix}
-
-\item{base_dose}{dose of base}
-
-\item{target_dose}{target dose}
 
 \item{max_days}{max days}
 }
