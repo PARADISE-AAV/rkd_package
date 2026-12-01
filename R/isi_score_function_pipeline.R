@@ -162,52 +162,30 @@ reorder_iv_columns <- function(df, prefix, extra_suffixes = character(0)) {
 #' Direct translation of update_mtp_doses / update_cyc_doses / update_rtx_doses.
 #' @param df dataframe
 #' @param prefix prefix
-#' @param base_dose dose of base
-#' @param target_dose target dose
 #' @param max_days max days
 #' 
-update_iv_doses <- function(df, prefix, base_dose, target_dose, max_days) {
-  base_date   <- paste0(prefix, "_", base_dose,   "_dose_date")
-  target_date <- paste0(prefix, "_", target_dose, "_dose_date")
-  base_value  <- paste0(prefix, "_", base_dose,   "_dose_value")
-  target_value<- paste0(prefix, "_", target_dose, "_dose_value")
-
-  if (!all(c(base_date, target_date, base_value, target_value) %in% names(df))) return(df)
-
-  df[[base_date]]    <- as.Date(df[[base_date]])
-  df[[target_date]]  <- as.Date(df[[target_date]])
-  df[[base_value]]   <- suppressWarnings(as.numeric(df[[base_value]]))
-  df[[target_value]] <- suppressWarnings(as.numeric(df[[target_value]]))
-
+update_iv_doses <- function(df, prefix, max_days) {
   df %>%
     group_by(RKD.ID) %>%
     group_modify(function(g, key) {
-      d_base   <- g[[base_date]][!is.na(g[[base_date]])]
-      d_target <- g[[target_date]][!is.na(g[[target_date]])]
-
-      if (length(d_base) == 0 || length(d_target) == 0) return(g)
-
-      base_date_val   <- d_base[1]
-      target_date_val <- d_target[1]
-      interval_days   <- as.numeric(target_date_val - base_date_val)
-
-      if (is.na(interval_days) || interval_days > max_days) return(g)
-
-      v_base   <- g[[base_value]][!is.na(g[[base_date]])]
-      v_base   <- v_base[!is.na(v_base)]
-      v_target <- g[[target_value]][!is.na(g[[target_date]])]
-      v_target <- v_target[!is.na(v_target)]
-
-      base_val   <- if (length(v_base) > 0) v_base[1] else NA_real_
-      target_val <- if (length(v_target) > 0) v_target[1] else NA_real_
-      cumulative <- base_val + target_val
-
-      mask <- !is.na(g[[base_date]])
-      g[[base_date]][mask]  <- target_date_val
-      g[[base_value]][mask] <- cumulative
-      g[[target_date]]  <- as.Date(NA)
-      g[[target_value]] <- NA_real_
-
+      
+      for (i in seq_len(length(dose_dates) - 1)) {
+        
+        base_date <- dose_dates[i]
+        target_date <- dose_dates[i + 1]
+        
+        d_base <- g[[base_date]][!is.na(g[[base_date]])]
+        d_target <- g[[target_date]][!is.na(g[[target_date]])]
+        
+        if (length(d_base) == 0 || length(d_target) == 0) next
+        
+        interval_days <- as.numeric(d_target[1] - d_base[1])
+        
+        if (!is.na(interval_days) && interval_days <= max_days) {
+          # Consecutive doses are within max_days
+        }
+      }
+      
       g
     }) %>%
     ungroup()
@@ -418,19 +396,11 @@ run_mtp_pipeline <- function(data1, IV) {
   df <- drop_all_na_columns(df)
 
   # Sequential dose-combination plan (max_days = 30, as in the notebook)
-  combine_plan <- list(
-    c(1,2,30), c(1,3,30), c(1,4,30), c(1,5,30), c(1,6,30), c(1,7,30), c(1,8,30), c(1,9,30),
-    c(2,3,30), c(2,4,30),
-    c(3,4,30), c(3,5,30),
-    c(4,5,30), c(4,6,30), c(4,7,30),
-    c(10,11,30), c(10,12,30),
-    c(13,14,30)
-  )
-  df <- apply_combine_plan(df, "mtp", combine_plan)
+  
   df <- drop_all_na_columns(df)
 
   #df <- apply_rename_plan(df, "mtp", list(c(13,13)))
-  df <- update_iv_doses(df, "mtp", base_dose = 6, target_dose = 7, max_days = 30)
+  df <- update_iv_doses(df, "mtp", max_days = 30)
   df <- drop_all_na_columns(df)
   a=colnames(df)[ncol(df)]
   max_dose=as.numeric(substr(a, 5, 6))
@@ -466,19 +436,8 @@ run_cyc_iv_pipeline <- function(mtp_with_intervals, IV) {
   df <- drop_all_na_columns(df)
   df <- reorder_iv_columns(df, "cyc")
 
-  combine_plan <- list(
-    c(1,2,180), c(1,3,180), c(1,4,180), c(1,5,180), c(1,6,180), c(1,7,180), c(1,8,180),
-    c(1,9,180), c(1,10,180), c(1,11,180), c(1,12,180), c(1,13,180),
-    c(2,3,180), c(2,4,180),
-    c(3,4,180),
-    c(4,5,180), c(4,6,180), c(4,7,180), c(4,8,180),
-    c(6,7,180), c(6,8,180), c(6,9,180), c(6,10,180), c(6,11,180), c(6,12,180),
-    c(6,13,180), c(6,14,180), c(6,15,180),
-    c(7,8,180),
-    c(11,12,180),
-    c(12,13,180), c(12,14,180), c(12,15,180), c(12,16,180), c(12,17,180)
-  )
-  df <- apply_combine_plan(df, "cyc", combine_plan)
+  
+  df <- update_iv_doses(df, "cyc",180)
   df <- drop_all_na_columns(df)
 
   #df <- apply_rename_plan(df, "cyc", list(c(6,5), c(7,6), c(8,7), c(9,8), c(10,9), c(11,10), c(12,11)))
@@ -521,28 +480,8 @@ run_rtx_pipeline <- function(rtx_with_intervals, IV) {
   df <- drop_all_na_columns(df)
 
   # max_days = 60, as in the notebook's update_rtx_doses default
-  combine_plan <- list(
-    c(1,2,60), c(1,3,60), c(1,4,60), c(1,5,60),
-    c(2,3,60), c(2,4,60), c(2,5,60),
-    c(3,4,60), c(3,5,60), c(3,6,60),
-    c(4,5,60),
-    c(5,6,60), c(5,7,60), c(5,8,60),
-    c(7,8,60), c(7,9,60), c(7,10,60),
-    c(8,9,60),
-    c(9,10,60), c(9,11,60), c(9,12,60),
-    c(10,11,60), c(10,12,60), c(10,13,60),
-    c(11,12,60), c(11,13,60), c(11,14,60),
-    c(12,13,60),
-    c(13,14,60), c(13,15,60), c(13,16,60),
-    c(15,16,60),
-    c(22,23,60),
-    c(24,25,60),
-    c(27,28,60),
-    c(29,30,60),
-    c(31,32,60),
-    c(33,34,60)
-  )
-  df <- apply_combine_plan(df, "rtx", combine_plan)
+  
+  df <- update_iv_doses(df, "rtx", 60)
   df <- drop_all_na_columns(df)
 
   #df <- apply_rename_plan(df, "rtx", list(c(24,23), c(26,24), c(27,25), c(29,26), c(31,27), c(33,28)))
