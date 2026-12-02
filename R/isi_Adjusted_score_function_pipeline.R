@@ -331,7 +331,6 @@ adjust_aza <- function(df) {
   )
   dose <- age_adjust_add(dose, df$Age_Encounters)
   dose <- lymph_adjust_add(dose, df$lymphocyte_count)
-  df$aza_absolute_dose <- clamp(dose, 25, 250)
   df
 }
 
@@ -358,9 +357,7 @@ adjust_mmf <- function(df) {
   )
   dose <- age_adjust_mult(dose, df$Age_Encounters)
   df$mmf_relative_dose  <- dose
-  df$mmf_relative_dose2 <- clamp(
-    lymph_adjust_mult(dose, df$lymphocyte_count), 125, 4000
-  )
+  
   df
 }
 
@@ -390,7 +387,6 @@ adjust_meth <- function(df) {
     df$Age_Encounters >  82                           ~ dose * 150,
     .default = dose
   )
-  df$Meth_relative_dose <- clamp(dose, 0.35, 5)
   df
 }
 
