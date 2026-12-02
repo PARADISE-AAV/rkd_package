@@ -232,7 +232,7 @@ cyc_vanish_day <- function(dose,
                            vanish_max = 110) {
   m <- (vanish_max - vanish_min) / (dose_max - dose_min)
   b <- vanish_min - m * dose_min
-  clamp(m * dose + b, vanish_min, vanish_max)
+  
 }
 
 #' @title Lymphocyte adjustment of IV cyclophosphamide doses
