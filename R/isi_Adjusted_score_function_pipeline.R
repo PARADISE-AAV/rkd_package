@@ -235,7 +235,7 @@ cyc_vanish_day <- function(dose,
   clamp(m * dose + b, vanish_min, vanish_max)
 }
 
-#' @tile Lymphocyte adjustment of IV cyclophosphamide doses
+#' @title Lymphocyte adjustment of IV cyclophosphamide doses
 #'
 #' @description For each dose `n`, applies [lymph_adjust_mult()] to `cyc_<n>_dose_value`
 #' only on visits that fall inside the dose's vanish window, i.e.
@@ -310,7 +310,7 @@ adjust_cyc_oral <- function(df) {
   df
 }
 
-#' @tilte Adjust azathioprine dose
+#' @title Adjust azathioprine dose
 #'
 #' @description Additive age adjustment ([age_adjust_add()]), then additive lymphocyte
 #' adjustment ([lymph_adjust_add()]), then clamped to 25-250 mg.
