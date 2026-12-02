@@ -74,8 +74,331 @@ cumulative_ITIS <- function(df, cols, out_col) {
   df
 }
 
+
 # -----------------------------------------------------------------------------
-# 2. IV-THERAPY (long -> wide -> visit-merge -> dose-combine) MACHINERY
+# 2 Adjustement function
+# -----------------------------------------------------------------------------
+
+#' @title Age adjustment, multiplicative
+#'
+#' @description Multiplies a dose by 1.5 (age 65-73), 2.0 (age 74-82) or 2.5 (age > 82).
+#' Doses of patients younger than 65, or with missing age, are unchanged.
+#' A missing dose stays missing.
+#'
+#' @param dose Numeric vector of doses.
+#' @param age Numeric vector of ages in whole years, same length as `dose`.
+#'
+#' @return Numeric vector of age-adjusted doses, same length as `dose`.
+#' @examples
+#' age_adjust_mult(c(500, 500, 500, 500), c(50, 70, 80, 90))
+#' @importFrom dplyr case_when
+#' @keywords internal
+#' @export
+age_adjust_mult <- function(dose, age) {
+  case_when(
+    age >= 65 & age <= 73 ~ dose * 1.5,
+    age >= 74 & age <= 82 ~ dose * 2.0,
+    age >  82             ~ dose * 2.5,
+    .default = dose
+  )
+}
+
+#' @title Age adjustment, additive
+#'
+#' @description Adds 50 mg (age 65-73), 100 mg (age 74-82) or 150 mg (age > 82) to a dose.
+#' Doses of patients younger than 65, or with missing age, are unchanged.
+#'
+#' @param dose Numeric vector of doses.
+#' @param age Numeric vector of ages in whole years, same length as `dose`.
+#'
+#' @return Numeric vector of age-adjusted doses, same length as `dose`.
+#' @examples
+#' age_adjust_add(c(100, 100, 100, 100), c(50, 70, 80, 90))
+#' @importFrom dplyr case_when
+#' @keywords internal
+#' @export
+age_adjust_add <- function(dose, age) {
+  case_when(
+    age >= 65 & age <= 73 ~ dose + 50,
+    age >= 74 & age <= 82 ~ dose + 100,
+    age >  82             ~ dose + 150,
+    .default = dose
+  )
+}
+
+#' @title Lymphocyte adjustment, multiplicative
+#'
+#' @description Multiplies a dose by 1.5 when 0.3 < lymphocyte count <= 0.7 and by 2.0 when
+#' lymphocyte count <= 0.3. Doses with lymphocyte count > 0.7 or missing are
+#' unchanged.
+#'
+#' @param dose Numeric vector of doses.
+#' @param lymph Numeric vector of lymphocyte counts, same length as `dose`.
+#'
+#' @return Numeric vector of adjusted doses, same length as `dose`.
+#' @examples
+#' lymph_adjust_mult(c(500, 500, 500, 500), c(1.2, 0.5, 0.2, NA))
+#' @importFrom dplyr case_when
+#' @keywords internal
+#' @export
+lymph_adjust_mult <- function(dose, lymph) {
+  case_when(
+    lymph > 0.3 & lymph <= 0.7 ~ dose * 1.5,
+    lymph <= 0.3               ~ dose * 2.0,
+    .default = dose
+  )
+}
+
+#' Lymphocyte adjustment, additive
+#'
+#' Adds 50 mg when 0.3 < lymphocyte count <= 0.7 and 100 mg when lymphocyte
+#' count <= 0.3. Doses with lymphocyte count > 0.7 or missing are unchanged.
+#'
+#' @inheritParams lymph_adjust_mult
+#'
+#' @return Numeric vector of adjusted doses, same length as `dose`.
+#' @examples
+#' lymph_adjust_add(c(100, 100, 100, 100), c(1.2, 0.5, 0.2, NA))
+#' @importFrom dplyr case_when
+#' @keywords internal
+#' @export
+lymph_adjust_add <- function(dose, lymph) {
+  case_when(
+    lymph > 0.3 & lymph <= 0.7 ~ dose + 50,
+    lymph <= 0.3               ~ dose + 100,
+    .default = dose
+  )
+}
+
+
+
+# -----------------------------------------------------------------------------
+# IV drugs
+# -----------------------------------------------------------------------------
+
+#' @title Age-adjust all IV dose columns of one drug
+#'
+#' @description Applies [age_adjust_mult()] to every column named
+#' `<prefix>_<n>_dose_value` for `n` in `1:n_max`. Columns that do not exist
+#' are skipped.
+#'
+#' @param df Data frame containing `Age_Encounters` and the dose columns.
+#' @param prefix Character scalar, drug prefix of the dose columns: `"mtp"`
+#'   (methylprednisolone), `"cyc"` (IV cyclophosphamide) or `"rtx"`
+#'   (rituximab).
+#' @param n_max Integer scalar, highest dose number to look for (14 for MTP,
+#'   17 for CYC, 33 for RTX).
+#'
+#' @return `df` with the dose-value columns age-adjusted.
+#' @examples
+#' d <- data.frame(Age_Encounters = c(50, 70, 90),
+#'                 mtp_1_dose_value = c(500, 500, 500))
+#' age_adjust_iv_doses(d, "mtp", 14)
+#' @export
+age_adjust_iv_doses <- function(df, prefix, n_max) {
+  for (n in seq_len(n_max)) {
+    col <- paste0(prefix, "_", n, "_dose_value")
+    if (col %in% names(df)) {
+      df[[col]] <- age_adjust_mult(
+        suppressWarnings(as.numeric(df[[col]])),
+        df$Age_Encounters
+      )
+    }
+  }
+  df
+}
+
+#' @title Dose-specific vanish day for IV cyclophosphamide
+#'
+#' @description Linear interpolation of the number of days after which the lymphocyte
+#' adjustment stops applying: `dose_min` maps to `vanish_min` and `dose_max`
+#' to `vanish_max`; the result is clamped to `[vanish_min, vanish_max]`.
+#'
+#' @param dose Numeric vector of doses (mg).
+#' @param dose_min,dose_max Numeric scalars, dose range of the interpolation.
+#'   Defaults 150 and 8000.
+#' @param vanish_min,vanish_max Numeric scalars, vanish days at `dose_min` and
+#'   `dose_max`. Defaults 60 and 110.
+#'
+#' @return Numeric vector of vanish days, same length as `dose`.
+#' @examples
+#' cyc_vanish_day(c(100, 150, 4000, 8000, 10000))
+#' @keywords internal
+#' @export
+cyc_vanish_day <- function(dose,
+                           dose_min   = 150,
+                           dose_max   = 8000,
+                           vanish_min = 60,
+                           vanish_max = 110) {
+  m <- (vanish_max - vanish_min) / (dose_max - dose_min)
+  b <- vanish_min - m * dose_min
+  clamp(m * dose + b, vanish_min, vanish_max)
+}
+
+#' @tile Lymphocyte adjustment of IV cyclophosphamide doses
+#'
+#' @description For each dose `n`, applies [lymph_adjust_mult()] to `cyc_<n>_dose_value`
+#' only on visits that fall inside the dose's vanish window, i.e.
+#' `0 <= (Date_Of_Visit - cyc_<n>_dose_date) <= cyc_vanish_day(dose)`. Run it
+#' after [age_adjust_iv_doses()].
+#'
+#' @param df Data frame containing `Date_Of_Visit`, `lymphocyte_count` and the
+#'   columns `cyc_<n>_dose_date` and `cyc_<n>_dose_value`.
+#' @param n_max Integer scalar, highest dose number to look for. Default 17.
+#'
+#' @return `df` with `cyc_<n>_dose_date` converted to `Date` and
+#'   `cyc_<n>_dose_value` adjusted inside the vanish window.
+#' @examples
+#' d <- data.frame(
+#'   Date_Of_Visit    = as.Date("2024-02-01"),
+#'   lymphocyte_count = 0.2,
+#'   cyc_1_dose_date  = as.Date("2024-01-15"),
+#'   cyc_1_dose_value = 1000
+#' )
+#' lymph_adjust_cyc_iv(d, n_max = 1)
+#' @export
+lymph_adjust_cyc_iv <- function(df, n_max = 17) {
+  for (n in seq_len(n_max)) {
+    date_col <- paste0("cyc_", n, "_dose_date")
+    dose_col <- paste0("cyc_", n, "_dose_value")
+    if (date_col %in% names(df) && dose_col %in% names(df)) {
+      
+      df[[date_col]] <- as.Date(df[[date_col]])
+      df[[dose_col]] <- suppressWarnings(as.numeric(df[[dose_col]]))
+      
+      interval <- as.numeric(floor(
+        difftime(df$Date_Of_Visit, df[[date_col]], units = "days")
+      ))
+      vanish_day <- cyc_vanish_day(df[[dose_col]])
+      in_window  <- !is.na(interval) & !is.na(vanish_day) &
+        interval >= 0 & interval <= vanish_day
+      
+      adjusted <- lymph_adjust_mult(df[[dose_col]], df$lymphocyte_count)
+      df[[dose_col]] <- ifelse(in_window, adjusted, df[[dose_col]])
+    }
+  }
+  df
+}
+
+
+# -----------------------------------------------------------------------------
+# Oral drugs
+# -----------------------------------------------------------------------------
+
+#' @title Adjust oral cyclophosphamide dose
+#'
+#' @description Age adjustment ([age_adjust_mult()]) followed by lymphocyte adjustment
+#' ([lymph_adjust_mult()]). No clamping; the course dose
+#' (relative dose x days since start, capped at 25000) is computed downstream.
+#'
+#' @param df Data frame containing `Dose_Cyclophosphamide - UATC/L01AA01`,
+#'   `Age_Encounters` and `lymphocyte_count`.
+#'
+#' @return `df` with a new column `cyc_oral_relative_dose`.
+#' @examples
+#' d <- data.frame(`Dose_Cyclophosphamide - UATC/L01AA01` = 100,
+#'                 Age_Encounters = 70, lymphocyte_count = 0.5,
+#'                 check.names = FALSE)
+#' adjust_cyc_oral(d)$cyc_oral_relative_dose
+#' @export
+adjust_cyc_oral <- function(df) {
+  dose <- suppressWarnings(
+    as.numeric(df[["Dose_Cyclophosphamide - UATC/L01AA01"]])
+  )
+  dose <- age_adjust_mult(dose, df$Age_Encounters)
+  df$cyc_oral_relative_dose <- lymph_adjust_mult(dose, df$lymphocyte_count)
+  df
+}
+
+#' @tilte Adjust azathioprine dose
+#'
+#' @description Additive age adjustment ([age_adjust_add()]), then additive lymphocyte
+#' adjustment ([lymph_adjust_add()]), then clamped to 25-250 mg.
+#'
+#' @param df Data frame containing `Dose_Azathioprine - UATC/L04AX01`,
+#'   `Age_Encounters` and `lymphocyte_count`.
+#'
+#' @return `df` with a new column `aza_absolute_dose`.
+#' @examples
+#' d <- data.frame(`Dose_Azathioprine - UATC/L04AX01` = 100,
+#'                 Age_Encounters = 80, lymphocyte_count = 0.2,
+#'                 check.names = FALSE)
+#' adjust_aza(d)$aza_absolute_dose
+#' @export
+adjust_aza <- function(df) {
+  dose <- suppressWarnings(
+    as.numeric(df[["Dose_Azathioprine - UATC/L04AX01"]])
+  )
+  dose <- age_adjust_add(dose, df$Age_Encounters)
+  dose <- lymph_adjust_add(dose, df$lymphocyte_count)
+  df$aza_absolute_dose <- clamp(dose, 25, 250)
+  df
+}
+
+#' @title Adjust mycophenolate mofetil dose
+#'
+#' @description Age adjustment ([age_adjust_mult()]), then lymphocyte adjustment
+#' ([lymph_adjust_mult()]), then clamped to 125-4000 mg.
+#'
+#' @param df Data frame containing
+#'   `Dose_Mycophenolate mofetil - UATC/L04AA06`, `Age_Encounters` and
+#'   `lymphocyte_count`.
+#'
+#' @return `df` with new columns `mmf_relative_dose` (age-adjusted only) and
+#'   `mmf_relative_dose2` (age- and lymphocyte-adjusted, clamped).
+#' @examples
+#' d <- data.frame(`Dose_Mycophenolate mofetil - UATC/L04AA06` = 1000,
+#'                 Age_Encounters = 70, lymphocyte_count = 0.5,
+#'                 check.names = FALSE)
+#' adjust_mmf(d)$mmf_relative_dose2
+#' @export
+adjust_mmf <- function(df) {
+  dose <- suppressWarnings(
+    as.numeric(df[["Dose_Mycophenolate mofetil - UATC/L04AA06"]])
+  )
+  dose <- age_adjust_mult(dose, df$Age_Encounters)
+  df$mmf_relative_dose  <- dose
+  df$mmf_relative_dose2 <- clamp(
+    lymph_adjust_mult(dose, df$lymphocyte_count), 125, 4000
+  )
+  df
+}
+
+#' @title Adjust methotrexate dose
+#'
+#' @description Age adjustment only (no lymphocyte adjustment). The dose is multiplied by
+#' 50 (age 65-73), 100 (age 74-82) or 150 (age > 82), then clamped to 0.35-5.
+#' As a consequence every patient aged 65 or over ends at the upper bound of 5.
+#'
+#' @param df Data frame containing `Dose_Methotrexate - UATC/L01BA01` and
+#'   `Age_Encounters`.
+#'
+#' @return `df` with a new column `Meth_relative_dose`.
+#' @examples
+#' d <- data.frame(`Dose_Methotrexate - UATC/L01BA01` = c(0.5, 0.5),
+#'                 Age_Encounters = c(50, 70), check.names = FALSE)
+#' adjust_meth(d)$Meth_relative_dose
+#' @importFrom dplyr case_when
+#' @export
+adjust_meth <- function(df) {
+  dose <- suppressWarnings(
+    as.numeric(df[["Dose_Methotrexate - UATC/L01BA01"]])
+  )
+  dose <- case_when(
+    df$Age_Encounters >= 65 & df$Age_Encounters <= 73 ~ dose * 50,
+    df$Age_Encounters >= 74 & df$Age_Encounters <= 82 ~ dose * 100,
+    df$Age_Encounters >  82                           ~ dose * 150,
+    .default = dose
+  )
+  df$Meth_relative_dose <- clamp(dose, 0.35, 5)
+  df
+}
+
+
+
+
+# -----------------------------------------------------------------------------
+# 3. IV-THERAPY (long -> wide -> visit-merge -> dose-combine) MACHINERY
 #    Used for Methylprednisolone (mtp), IV Cyclophosphamide (cyc) and
 #    Rituximab (rtx).
 # -----------------------------------------------------------------------------
