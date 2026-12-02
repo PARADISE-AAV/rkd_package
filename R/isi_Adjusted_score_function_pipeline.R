@@ -744,6 +744,7 @@ run_mtp_pipeline <- function(data1, IV) {
 
   doses <- 1:max_dose
   df <- compute_days_since_dose(df, "mtp", doses)
+  df <- age_adjust_iv_doses(df, "mtp", doses)
 
   sp <- build_sigmoid_params(A1 = 0.40, A2 = 0.80, dose1 = 250, dose2 = 3000,
                               d1 = 15, d2 = 21, vanish1 = 21, vanish2 = 30)
@@ -784,6 +785,8 @@ run_cyc_iv_pipeline <- function(mtp_with_intervals, IV) {
   
   doses <- 1:max_dose
   df <- compute_days_since_dose(df, "cyc", doses)
+  df <- age_adjust_iv_doses(df, "cyc", doses)
+  df <- lymph_adjust_cyc_iv(df, doses)
 
   sp <- build_sigmoid_params(A1 = 0.60, A2 = 0.90, dose1 = 150, dose2 = 8000,
                               d1 = 40, d2 = 80, vanish1 = 60, vanish2 = 110)
@@ -829,6 +832,7 @@ run_rtx_pipeline <- function(rtx_with_intervals, IV) {
   
   doses <- 1:max_dose
   df <- compute_days_since_dose(df, "rtx", doses)
+  df <- age_adjust_iv_doses(df, "rtx", doses)
 
   sp <- build_sigmoid_params(A1 = 0.70, A2 = 0.85, dose1 = 500, dose2 = 2000,
                               d1 = 160, d2 = 200, vanish1 = 240, vanish2 = 300)
@@ -862,7 +866,7 @@ run_cyc_oral_pipeline <- function(df, conmed) {
 
   df$interval_from_oral_cyc <- as.numeric(df$Date_Of_Visit - df$cyc_oral_Stop.Date)
   df$interval_from_oral_cyc[df$interval_from_oral_cyc < 0] <- 0
-  
+  df <- adjust_cyc_oral(df)
   
 
   sp <- build_sigmoid_params(A1 = 0.60, A2 = 0.90, dose1 = 75, dose2 = 25000,
@@ -911,6 +915,8 @@ run_aza_pipeline <- function(df, conmed) {
 
   df <- df %>% arrange(RKD.ID, Date_Of_Visit) %>%
     mutate(aza_Dose_ffill = zoo::na.locf(.data[[dosecol]], na.rm = FALSE))
+  
+  df <- adjust_aza(df)
 
   df$Aza_ISI_score <- linear_dose_score(df[[dosecol]], min_dose = 25, max_dose = 250,
                                          min_score = 0.15, max_score = 0.60)
@@ -939,6 +945,8 @@ run_mmf_pipeline <- function(df, conmed) {
 
   dosecol <- "Dose_Mycophenolate mofetil - UATC/L04AA06"
   df[[dosecol]][df[[dosecol]] < 125] <- 125
+  
+  df <- adjust_mmf(df)
 
   df$MMF_ISI_score <- linear_dose_score(df[[dosecol]], min_dose = 125, max_dose = 4000,
                                          min_score = 0.25, max_score = 0.75)
@@ -982,6 +990,8 @@ run_methotrexate_pipeline <- function(df,conmed) {
 
   df <- df %>% arrange(RKD.ID, Date_Of_Visit) %>%
     mutate(meth_Dose_ffill = zoo::na.locf(.data[[dosecol]], na.rm = FALSE))
+  
+  df <- adjust_meth(df)
 
   df$Methotrexate_ISI_score <- linear_dose_score(df[[dosecol]], min_dose = 0.35, max_dose = 5,
                                                   min_score = 0.10, max_score = 0.55)
