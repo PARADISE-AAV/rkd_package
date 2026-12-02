@@ -524,18 +524,7 @@ update_iv_doses <- function(df, prefix, max_days) {
     ungroup()
 }
 
-#' Apply a whole sequence of update_iv_doses() calls.
-#'
-#' @param df Data frame containing IV dose columns.
-#' @param prefix Character prefix identifying the therapy.
-#' @param plan List of combination steps; each element is c(base_dose, target_dose, max_days).
-#' @return Updated data frame.
-apply_combine_plan <- function(df, prefix, plan) {
-  for (step in plan) {
-    df <- update_iv_doses(df, prefix, base_dose = step[1], target_dose = step[2], max_days = step[3])
-  }
-  df
-}
+
 
 #' @title apply_rename_plan
 #' @description Rename dose blocks, e.g. rename_map = list(c(10,6), c(13,7)) means
