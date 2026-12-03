@@ -178,6 +178,7 @@ update_iv_doses <- function(df, prefix, max_days) {
   
   dose_dates <- dose_dates[order(dose_numbers)]
   
+  df[dose_dates] <- lapply(df[dose_dates], as.Date)
   
   df %>%
     group_by(RKD.ID) %>%
@@ -188,6 +189,9 @@ update_iv_doses <- function(df, prefix, max_days) {
         base_date <- dose_dates[i]
         target_date <- dose_dates[i + 1]
         
+        base_value <- sub("_dose_date$", "_dose_value", base_date)
+        target_value <- sub("_dose_date$", "_dose_value", target_date)
+        
         d_base <- g[[base_date]][!is.na(g[[base_date]])]
         d_target <- g[[target_date]][!is.na(g[[target_date]])]
         
@@ -196,7 +200,24 @@ update_iv_doses <- function(df, prefix, max_days) {
         interval_days <- as.numeric(d_target[1] - d_base[1])
         
         if (!is.na(interval_days) && interval_days <= max_days) {
-          # Consecutive doses are within max_days
+          
+          v_base <- suppressWarnings(as.numeric(g[[base_value]]))
+          v_target <- suppressWarnings(as.numeric(g[[target_value]]))
+          
+          base_val <- v_base[!is.na(g[[base_date]]) & !is.na(v_base)]
+          target_val <- v_target[!is.na(g[[target_date]]) & !is.na(v_target)]
+          
+          cumulative <- 
+            (if (length(base_val) > 0) base_val[1] else 0) +
+            (if (length(target_val) > 0) target_val[1] else 0)
+          
+          mask <- !is.na(g[[base_date]])
+          
+          g[[base_date]][mask] <- d_target[1]
+          g[[base_value]][mask] <- cumulative
+          
+          g[[target_date]] <- as.Date(NA)
+          g[[target_value]] <- NA_real_
         }
       }
       
