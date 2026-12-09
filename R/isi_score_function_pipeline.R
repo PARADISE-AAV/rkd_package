@@ -165,6 +165,7 @@ reorder_iv_columns <- function(df, prefix, extra_suffixes = character(0)) {
 #' @param max_days max days
 #' 
 
+
 update_iv_doses <- function(df, prefix, max_days) {
   
   dose_dates <- grep(
@@ -192,39 +193,51 @@ update_iv_doses <- function(df, prefix, max_days) {
     group_by(RKD.ID) %>%
     group_modify(function(g, key) {
       
-      for (i in seq_len(length(dose_dates) - 1)) {
+      for (r in seq_len(nrow(g))) {
         
-        base_date <- dose_dates[i]
-        target_date <- dose_dates[i + 1]
+        base_idx <- NA_integer_
+        last_date <- as.Date(NA)
         
-        base_value <- dose_values[i]
-        target_value <- dose_values[i + 1]
-        
-        base_rows <- which(!is.na(g[[base_date]]))
-        target_rows <- which(!is.na(g[[target_date]]))
-        
-        if (length(base_rows) == 0 || length(target_rows) == 0) next
-        
-        d_base <- g[[base_date]][base_rows[1]]
-        d_target <- g[[target_date]][target_rows[1]]
-        
-        interval_days <- as.numeric(d_target - d_base)
-        
-        if (is.na(interval_days) ||
-            interval_days < 0 ||
-            interval_days > max_days) next
-        
-        v_base <- g[[base_value]][base_rows[1]]
-        v_target <- g[[target_value]][target_rows[1]]
-        
-        cumulative <- sum(c(v_base, v_target), na.rm = TRUE)
-        
-        # Keep first administration date
-        g[[base_value]][base_rows] <- cumulative
-        
-        # Blank target dose
-        g[[target_date]] <- as.Date(NA)
-        g[[target_value]] <- NA_real_
+        for (i in seq_along(dose_dates)) {
+          
+          current_date <- g[[dose_dates[i]]][r]
+          
+          if (is.na(current_date)) next
+          
+          current_value <- g[[dose_values[i]]][r]
+          
+          # First administration
+          if (is.na(base_idx)) {
+            base_idx <- i
+            last_date <- current_date
+            next
+          }
+          
+          interval_days <- as.numeric(current_date - last_date)
+          
+          if (!is.na(interval_days) &&
+              interval_days >= 0 &&
+              interval_days <= max_days) {
+            
+            base_value <- dose_values[base_idx]
+            
+            g[[base_value]][r] <-
+              (if (is.na(g[[base_value]][r])) 0 else g[[base_value]][r]) +
+              (if (is.na(current_value)) 0 else current_value)
+            
+            # Blank current dose
+            g[[dose_dates[i]]][r] <- as.Date(NA)
+            g[[dose_values[i]]][r] <- NA_real_
+              
+              # Keep the last administration date for comparison
+              last_date <- current_date
+              
+          } else {
+            # Start a new group of doses
+            base_idx <- i
+            last_date <- current_date
+          }
+        }
       }
       
       g
