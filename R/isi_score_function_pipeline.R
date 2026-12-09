@@ -199,7 +199,9 @@ update_iv_doses <- function(df, prefix, max_days) {
         
         interval_days <- as.numeric(d_target[1] - d_base[1])
         
-        if (!is.na(interval_days) && interval_days <= max_days) {
+        if (!is.na(interval_days) &&
+            interval_days >= 0 &&
+            interval_days <= max_days) {
           
           v_base <- suppressWarnings(as.numeric(g[[base_value]]))
           v_target <- suppressWarnings(as.numeric(g[[target_value]]))
@@ -207,7 +209,7 @@ update_iv_doses <- function(df, prefix, max_days) {
           base_val <- v_base[!is.na(g[[base_date]]) & !is.na(v_base)]
           target_val <- v_target[!is.na(g[[target_date]]) & !is.na(v_target)]
           
-          cumulative <- 
+          cumulative <-
             (if (length(base_val) > 0) base_val[1] else 0) +
             (if (length(target_val) > 0) target_val[1] else 0)
           
