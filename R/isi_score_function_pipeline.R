@@ -164,6 +164,7 @@ reorder_iv_columns <- function(df, prefix, extra_suffixes = character(0)) {
 #' @param prefix prefix
 #' @param max_days max days
 #' 
+
 update_iv_doses <- function(df, prefix, max_days) {
   
   dose_dates <- grep(
@@ -177,8 +178,15 @@ update_iv_doses <- function(df, prefix, max_days) {
   )
   
   dose_dates <- dose_dates[order(dose_numbers)]
+  dose_values <- sub("_dose_date$", "_dose_value", dose_dates)
+  
+  if (length(dose_dates) < 2) return(df)
   
   df[dose_dates] <- lapply(df[dose_dates], as.Date)
+  df[dose_values] <- lapply(
+    df[dose_values],
+    function(x) suppressWarnings(as.numeric(x))
+  )
   
   df %>%
     group_by(RKD.ID) %>%
@@ -189,38 +197,34 @@ update_iv_doses <- function(df, prefix, max_days) {
         base_date <- dose_dates[i]
         target_date <- dose_dates[i + 1]
         
-        base_value <- sub("_dose_date$", "_dose_value", base_date)
-        target_value <- sub("_dose_date$", "_dose_value", target_date)
+        base_value <- dose_values[i]
+        target_value <- dose_values[i + 1]
         
-        d_base <- g[[base_date]][!is.na(g[[base_date]])]
-        d_target <- g[[target_date]][!is.na(g[[target_date]])]
+        base_rows <- which(!is.na(g[[base_date]]))
+        target_rows <- which(!is.na(g[[target_date]]))
         
-        if (length(d_base) == 0 || length(d_target) == 0) next
+        if (length(base_rows) == 0 || length(target_rows) == 0) next
         
-        interval_days <- as.numeric(d_target[1] - d_base[1])
+        d_base <- g[[base_date]][base_rows[1]]
+        d_target <- g[[target_date]][target_rows[1]]
         
-        if (!is.na(interval_days) &&
-            interval_days >= 0 &&
-            interval_days <= max_days) {
-          
-          v_base <- suppressWarnings(as.numeric(g[[base_value]]))
-          v_target <- suppressWarnings(as.numeric(g[[target_value]]))
-          
-          base_val <- v_base[!is.na(g[[base_date]]) & !is.na(v_base)]
-          target_val <- v_target[!is.na(g[[target_date]]) & !is.na(v_target)]
-          
-          cumulative <-
-            (if (length(base_val) > 0) base_val[1] else 0) +
-            (if (length(target_val) > 0) target_val[1] else 0)
-          
-          mask <- !is.na(g[[base_date]])
-          
-          g[[base_date]][mask] <- d_target[1]
-          g[[base_value]][mask] <- cumulative
-          
-          g[[target_date]] <- as.Date(NA)
-          g[[target_value]] <- NA_real_
-        }
+        interval_days <- as.numeric(d_target - d_base)
+        
+        if (is.na(interval_days) ||
+            interval_days < 0 ||
+            interval_days > max_days) next
+        
+        v_base <- g[[base_value]][base_rows[1]]
+        v_target <- g[[target_value]][target_rows[1]]
+        
+        cumulative <- sum(c(v_base, v_target), na.rm = TRUE)
+        
+        # Keep first administration date
+        g[[base_value]][base_rows] <- cumulative
+        
+        # Blank target dose
+        g[[target_date]] <- as.Date(NA)
+        g[[target_value]] <- NA_real_
       }
       
       g
