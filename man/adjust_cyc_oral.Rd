@@ -18,9 +18,3 @@ Age adjustment (\code{\link[=age_adjust_mult]{age_adjust_mult()}}) followed by l
 (\code{\link[=lymph_adjust_mult]{lymph_adjust_mult()}}). No clamping; the course dose
 (relative dose x days since start, capped at 25000) is computed downstream.
 }
-\examples{
-d <- data.frame(`Dose_Cyclophosphamide - UATC/L01AA01` = 100,
-                Age_Encounters = 70, Lymphocyte.count.x10.9.L = 0.5,
-                check.names = FALSE)
-adjust_cyc_oral(d)$cyc_oral_relative_dose
-}
