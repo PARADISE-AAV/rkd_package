@@ -303,7 +303,7 @@ lymph_adjust_cyc_iv <- function(df, n_max = 17) {
 #' @export
 adjust_cyc_oral <- function(df) {
   dose <- suppressWarnings(
-    as.numeric(df[["Dose_Cyclophosphamide - UATC/L01AA01"]])
+    as.numeric(df[["cyc_oral_course"]])
   )
   dose <- age_adjust_mult(dose, df$Age_Encounters)
   df$cyc_oral_relative_dose <- lymph_adjust_mult(dose, df$lymphocyte_count)
@@ -675,7 +675,8 @@ merge_continuous_medication <- function(visits, conmed, drug_name, prefix) {
            !!paste0(prefix, "_Frequency")     := Frequency,
            !!paste0(prefix, "_Start.Date")    := Start.Date,
            !!paste0(prefix, "_On.going")      := On.going,
-           !!paste0(prefix, "_Stop.Date")     := Stop.Date) %>%
+           !!paste0(prefix, "_Stop.Date")     := Stop.Date,
+           !!paste0(prefix, "_Dose")     := Dose) %>%
     mutate(across(all_of(c(paste0(prefix, "_Start.Date"), paste0(prefix, "_Stop.Date"))), as.Date))
 
   visits <- visits %>% mutate(Date_Of_Visit = as.Date(Date_Of_Visit))
@@ -683,7 +684,7 @@ merge_continuous_medication <- function(visits, conmed, drug_name, prefix) {
   start_col <- paste0(prefix, "_Start.Date")
   stop_col  <- paste0(prefix, "_Stop.Date")
   cols_to_merge <- c(paste0(prefix, "_Unit.of.Doses"), paste0(prefix, "_Frequency"),
-                     start_col, paste0(prefix, "_On.going"), stop_col)
+                     start_col, paste0(prefix, "_On.going"), stop_col, paste0(prefix, "_Dose"))
 
   merged <- left_join(visits, drug_df, by = "RKD.ID")
   filtered <- merged %>%
