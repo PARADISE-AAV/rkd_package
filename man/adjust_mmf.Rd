@@ -9,7 +9,7 @@ adjust_mmf(df)
 \arguments{
 \item{df}{Data frame containing
 \verb{Dose_Mycophenolate mofetil - UATC/L04AA06}, \code{Age_Encounters} and
-\code{lymphocyte_count}.}
+\code{Lymphocyte.count.x10.9.L}.}
 }
 \value{
 \code{df} with new columns \code{mmf_relative_dose} (age-adjusted only) and
@@ -21,7 +21,7 @@ Age adjustment (\code{\link[=age_adjust_mult]{age_adjust_mult()}}), then lymphoc
 }
 \examples{
 d <- data.frame(`Dose_Mycophenolate mofetil - UATC/L04AA06` = 1000,
-                Age_Encounters = 70, lymphocyte_count = 0.5,
+                Age_Encounters = 70, Lymphocyte.count.x10.9.L = 0.5,
                 check.names = FALSE)
 adjust_mmf(d)$mmf_relative_dose2
 }
