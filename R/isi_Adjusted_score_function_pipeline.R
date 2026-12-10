@@ -242,7 +242,7 @@ cyc_vanish_day <- function(dose,
 #' `0 <= (Date_Of_Visit - cyc_<n>_dose_date) <= cyc_vanish_day(dose)`. Run it
 #' after [age_adjust_iv_doses()].
 #'
-#' @param df Data frame containing `Date_Of_Visit`, `lymphocyte_count` and the
+#' @param df Data frame containing `Date_Of_Visit`, `Lymphocyte.count.x10.9.L` and the
 #'   columns `cyc_<n>_dose_date` and `cyc_<n>_dose_value`.
 #' @param n_max Integer scalar, highest dose number to look for. Default 17.
 #'
@@ -251,13 +251,13 @@ cyc_vanish_day <- function(dose,
 #' @examples
 #' d <- data.frame(
 #'   Date_Of_Visit    = as.Date("2024-02-01"),
-#'   lymphocyte_count = 0.2,
+#'   Lymphocyte.count.x10.9.L = 0.2,
 #'   cyc_1_dose_date  = as.Date("2024-01-15"),
 #'   cyc_1_dose_value = 1000
 #' )
 #' lymph_adjust_cyc_iv(d, n_max = 1)
 #' @export
-lymph_adjust_cyc_iv <- function(df, n_max = 17) {
+lymph_adjust_cyc_iv <- function(df, n_max) {
   for (n in seq_len(n_max)) {
     date_col <- paste0("cyc_", n, "_dose_date")
     dose_col <- paste0("cyc_", n, "_dose_value")
@@ -273,11 +273,115 @@ lymph_adjust_cyc_iv <- function(df, n_max = 17) {
       in_window  <- !is.na(interval) & !is.na(vanish_day) &
         interval >= 0 & interval <= vanish_day
       
-      adjusted <- lymph_adjust_mult(df[[dose_col]], df$lymphocyte_count)
+      adjusted <- lymph_adjust_mult(df[[dose_col]], df$Lymphocyte.count.x10.9.L)
       df[[dose_col]] <- ifelse(in_window, adjusted, df[[dose_col]])
     }
   }
   df
+}
+
+
+
+#' @title Adjust RTX score based on absolute CD19 B-cell count
+#'
+#' @description Applies CD19-based adjustments to the RTX IV ISI score to account for
+#' B-cell depletion and repopulation.
+#'
+#' The adjustment follows these rules:
+#' \itemize{
+#'   \item If CD19 is 0 (complete B-cell depletion) and the current RTX
+#'   score is lower than the previous visit's score, the previous score
+#'   is carried forward.
+#'   \item If CD19 is greater than 10 (B-cell repopulation), the RTX
+#'   score is set to 0.
+#'   \item If CD19 is missing, the RTX score remains unchanged.
+#' }
+#'
+#' The previous visit's RTX score (lagged score) is calculated within
+#' each patient, after ordering observations by `RKD.ID` and
+#' `Date_Of_Visit`. Importantly, the lagged score is calculated before
+#' any CD19-based adjustments are applied.
+#'
+#' @param df A data frame containing patient identifiers, visit dates,
+#'   RTX scores and absolute CD19 counts.
+#' @param cd19_col Character string specifying the column containing
+#'   absolute CD19 counts. Defaults to `"absolute_cd19_count"`.
+#' @param score_col Character string specifying the RTX score column.
+#'   Defaults to `"RTX_IV_ISI_score"`.
+#'
+#' @return A data frame with the RTX score adjusted according to
+#'   absolute CD19 counts. An additional column,
+#'   `RTX_IV_ISI_score_lag1`, contains the previous visit's unadjusted
+#'   RTX score.
+#'
+#' @details
+#' The function requires the columns `RKD.ID` and `Date_Of_Visit`
+#' to identify patients and order their visits.
+#'
+#' If the specified CD19 column is absent, a warning is issued and
+#' the original data frame is returned without adjustment.
+#'
+#' @examples
+#' df <- data.frame(
+#'   RKD.ID = c("A", "A", "A", "B"),
+#'   Date_Of_Visit = as.Date(c(
+#'     "2024-01-01", "2024-02-01",
+#'     "2024-03-01", "2024-01-01"
+#'   )),
+#'   RTX_IV_ISI_score = c(5, 3, 4, 6),
+#'   absolute_cd19_count = c(20, 0, 15, NA)
+#' )
+#'
+#' apply_cd19_adjustment_rtx(df)
+#'
+#' @seealso [dplyr::lag()], [dplyr::arrange()], [dplyr::group_by()]
+#' @export
+apply_cd19_adjustment_rtx <- function(
+    df,
+    cd19_col = "Absolute.CD19.count..cells.uL.",
+    score_col = "RTX_IV_ISI_score") {
+  
+  if (!cd19_col %in% names(df)) {
+    warning(
+      sprintf(
+        "'%s' not found; skipping RTX CD19 adjustment.",
+        cd19_col
+      )
+    )
+    return(df)
+  }
+  
+  df[[cd19_col]] <- suppressWarnings(
+    as.numeric(df[[cd19_col]])
+  )
+  
+  df <- df |>
+    dplyr::arrange(.data$RKD.ID, .data$Date_Of_Visit) |>
+    dplyr::group_by(.data$RKD.ID) |>
+    dplyr::mutate(
+      RTX_IV_ISI_score_lag1 = dplyr::lag(.data[[score_col]], 1)
+    ) |>
+    dplyr::ungroup()
+  
+  cd19 <- df[[cd19_col]]
+  score <- df[[score_col]]
+  lag1 <- df$RTX_IV_ISI_score_lag1
+  
+  # Complete B-cell depletion: prevent score waning
+  m1 <- !is.na(cd19) &
+    cd19 == 0 &
+    !is.na(score) &
+    !is.na(lag1) &
+    score < lag1
+  
+  df[[score_col]][m1] <- lag1[m1]
+  
+  # B-cell repopulation: reset RTX score
+  m2 <- !is.na(cd19) & cd19 > 10
+  
+  df[[score_col]][m2] <- 0
+  
+  return(df)
 }
 
 
@@ -292,12 +396,12 @@ lymph_adjust_cyc_iv <- function(df, n_max = 17) {
 #' (relative dose x days since start, capped at 25000) is computed downstream.
 #'
 #' @param df Data frame containing `Dose_Cyclophosphamide - UATC/L01AA01`,
-#'   `Age_Encounters` and `lymphocyte_count`.
+#'   `Age_Encounters` and `Lymphocyte.count.x10.9.L`.
 #'
 #' @return `df` with a new column `cyc_oral_relative_dose`.
 #' @examples
 #' d <- data.frame(`Dose_Cyclophosphamide - UATC/L01AA01` = 100,
-#'                 Age_Encounters = 70, lymphocyte_count = 0.5,
+#'                 Age_Encounters = 70, Lymphocyte.count.x10.9.L = 0.5,
 #'                 check.names = FALSE)
 #' adjust_cyc_oral(d)$cyc_oral_relative_dose
 #' @export
@@ -306,7 +410,7 @@ adjust_cyc_oral <- function(df) {
     as.numeric(df[["cyc_oral_course"]])
   )
   dose <- age_adjust_mult(dose, df$Age_Encounters)
-  df$cyc_oral_relative_dose <- lymph_adjust_mult(dose, df$lymphocyte_count)
+  df$cyc_oral_relative_dose <- lymph_adjust_mult(dose, df$Lymphocyte.count.x10.9.L)
   df
 }
 
@@ -316,12 +420,12 @@ adjust_cyc_oral <- function(df) {
 #' adjustment ([lymph_adjust_add()]), then clamped to 25-250 mg.
 #'
 #' @param df Data frame containing `Dose_Azathioprine - UATC/L04AX01`,
-#'   `Age_Encounters` and `lymphocyte_count`.
+#'   `Age_Encounters` and `Lymphocyte.count.x10.9.L`.
 #'
 #' @return `df` with a new column `aza_absolute_dose`.
 #' @examples
 #' d <- data.frame(`Dose_Azathioprine - UATC/L04AX01` = 100,
-#'                 Age_Encounters = 80, lymphocyte_count = 0.2,
+#'                 Age_Encounters = 80, Lymphocyte.count.x10.9.L = 0.2,
 #'                 check.names = FALSE)
 #' adjust_aza(d)$aza_absolute_dose
 #' @export
@@ -330,7 +434,7 @@ adjust_aza <- function(df) {
     as.numeric(df[["Dose_Azathioprine - UATC/L04AX01"]])
   )
   dose <- age_adjust_add(dose, df$Age_Encounters)
-  dose <- lymph_adjust_add(dose, df$lymphocyte_count)
+  dose <- lymph_adjust_add(dose, df$Lymphocyte.count.x10.9.L)
   df
 }
 
@@ -341,13 +445,13 @@ adjust_aza <- function(df) {
 #'
 #' @param df Data frame containing
 #'   `Dose_Mycophenolate mofetil - UATC/L04AA06`, `Age_Encounters` and
-#'   `lymphocyte_count`.
+#'   `Lymphocyte.count.x10.9.L`.
 #'
 #' @return `df` with new columns `mmf_relative_dose` (age-adjusted only) and
 #'   `mmf_relative_dose2` (age- and lymphocyte-adjusted, clamped).
 #' @examples
 #' d <- data.frame(`Dose_Mycophenolate mofetil - UATC/L04AA06` = 1000,
-#'                 Age_Encounters = 70, lymphocyte_count = 0.5,
+#'                 Age_Encounters = 70, Lymphocyte.count.x10.9.L = 0.5,
 #'                 check.names = FALSE)
 #' adjust_mmf(d)$mmf_relative_dose2
 #' @export
@@ -410,17 +514,17 @@ pivot_iv_wide <- function(iv_drug, prefix) {
     group_by(RKD.ID) %>%
     mutate(dose_number = row_number()) %>%
     ungroup()
-
+  
   wide_date <- iv_drug %>%
     select(RKD.ID, dose_number, Date.of.IV.therapy) %>%
     pivot_wider(names_from = dose_number, values_from = Date.of.IV.therapy,
                 names_glue = paste0(prefix, "_{dose_number}_dose_date"))
-
+  
   wide_value <- iv_drug %>%
     select(RKD.ID, dose_number, Dose.of.IV.therapy) %>%
     pivot_wider(names_from = dose_number, values_from = Dose.of.IV.therapy,
                 names_glue = paste0(prefix, "_{dose_number}_dose_value"))
-
+  
   full_join(wide_date, wide_value, by = "RKD.ID")
 }
 
@@ -434,9 +538,9 @@ pivot_iv_wide <- function(iv_drug, prefix) {
 merge_visits_with_iv <- function(visits, wide, prefix) {
   df <- visits %>% mutate(Date_Of_Visit = as.Date(Date_Of_Visit))
   df <- left_join(df, wide, by = "RKD.ID")
-
+  
   dose_date_cols <- grep(paste0("^", prefix, "_[0-9]+_dose_date$"), names(df), value = TRUE)
-
+  
   for (dc in dose_date_cols) {
     n <- as.integer(str_extract(dc, "(?<=_)[0-9]+(?=_)"))
     vc <- paste0(prefix, "_", n, "_dose_value")
@@ -460,17 +564,17 @@ reorder_iv_columns <- function(df, prefix, extra_suffixes = character(0)) {
   dose_nums <- sort(unique(as.integer(str_match(
     grep(paste0("^", prefix, "_[0-9]+_dose_date$"), cols, value = TRUE),
     paste0("^", prefix, "_([0-9]+)_dose_date$"))[, 2])))
-
+  
   core_cols <- cols[!startsWith(cols, paste0(prefix, "_"))]
-
+  
   suffixes <- c("dose_date", "dose_value", extra_suffixes)
   dose_blocks <- unlist(lapply(dose_nums, function(n) {
     candidates <- paste0(prefix, "_", n, "_", suffixes)
     candidates[candidates %in% cols]
   }))
-
+  
   other_cols <- setdiff(cols[startsWith(cols, paste0(prefix, "_"))], dose_blocks)
-
+  
   df[, c(core_cols, dose_blocks, other_cols)]
 }
 
@@ -483,6 +587,8 @@ reorder_iv_columns <- function(df, prefix, extra_suffixes = character(0)) {
 #' @param prefix prefix
 #' @param max_days max days
 #' 
+
+
 update_iv_doses <- function(df, prefix, max_days) {
   
   dose_dates <- grep(
@@ -564,7 +670,6 @@ update_iv_doses <- function(df, prefix, max_days) {
 
 
 
-
 #' @title apply_rename_plan
 #' @description Rename dose blocks, e.g. rename_map = list(c(10,6), c(13,7)) means
 #' "<prefix>_10_dose_date" -> "<prefix>_6_dose_date", etc. (applied in order,
@@ -630,12 +735,12 @@ compute_dose_ITIS_scores <- function(df, prefix, doses, clip_lower, clip_upper, 
       df[[value_col]] <- pmin(pmax(df[[value_col]], clip_lower), clip_upper)
     }
   }
-
+  
   for (n in doses) {
     value_col <- paste0(prefix, "_", n, "_dose_value")
     time_col  <- paste0("days_visit_minus_", prefix, n)
     out_col   <- paste0(prefix, "_dose", n, "_ISI_score")
-
+    
     if (value_col %in% names(df) && time_col %in% names(df)) {
       dose <- df[[value_col]]
       time <- df[[time_col]]
@@ -651,7 +756,7 @@ compute_dose_ITIS_scores <- function(df, prefix, doses, clip_lower, clip_upper, 
 }
 
 # -----------------------------------------------------------------------------
-# 3. CONTINUOUS-MEDICATION MACHINERY
+# 4. CONTINUOUS-MEDICATION MACHINERY
 #    Used for oral Cyclophosphamide, Azathioprine, Mycophenolate Mofetil.
 #    conmed is the long "continuous medication" extract with one row per
 #    prescription episode: RKD.ID, Drug, Start.Date, Stop.Date, Dose, ...
@@ -675,50 +780,49 @@ merge_continuous_medication <- function(visits, conmed, drug_name, prefix) {
            !!paste0(prefix, "_Frequency")     := Frequency,
            !!paste0(prefix, "_Start.Date")    := Start.Date,
            !!paste0(prefix, "_On.going")      := On.going,
-           !!paste0(prefix, "_Stop.Date")     := Stop.Date,
-           !!paste0(prefix, "_Dose")     := Dose) %>%
+           !!paste0(prefix, "_Stop.Date")     := Stop.Date) %>%
     mutate(across(all_of(c(paste0(prefix, "_Start.Date"), paste0(prefix, "_Stop.Date"))), as.Date))
-
+  
   visits <- visits %>% mutate(Date_Of_Visit = as.Date(Date_Of_Visit))
-
+  
   start_col <- paste0(prefix, "_Start.Date")
   stop_col  <- paste0(prefix, "_Stop.Date")
   cols_to_merge <- c(paste0(prefix, "_Unit.of.Doses"), paste0(prefix, "_Frequency"),
-                     start_col, paste0(prefix, "_On.going"), stop_col, paste0(prefix, "_Dose"))
-
+                     start_col, paste0(prefix, "_On.going"), stop_col)
+  
   merged <- left_join(visits, drug_df, by = "RKD.ID")
   filtered <- merged %>%
     filter(!!sym(start_col) < Date_Of_Visit, Date_Of_Visit <= !!sym(stop_col))
-
+  
   visits <- left_join(
     visits,
     filtered %>% select(RKD.ID, Date_Of_Visit, all_of(cols_to_merge)),
     by = c("RKD.ID", "Date_Of_Visit")
   ) %>%
     distinct(RKD.ID, Date_Of_Visit, .keep_all = TRUE)
-
+  
   # blank rows where the visit IS the start date
   is_start_visit <- !is.na(visits[[start_col]]) & (visits[[start_col]] == visits$Date_Of_Visit)
   visits[is_start_visit, cols_to_merge] <- NA
-
+  
   # forward-fill Stop.Date within patient, then compute interval (>=0)
   visits <- visits %>%
     arrange(RKD.ID, Date_Of_Visit) %>%
     group_by(RKD.ID) %>%
     mutate(!!paste0(prefix, "_Stop.Date_ffill") := zoo::na.locf(!!sym(stop_col), na.rm = FALSE)) %>%
     ungroup()
-
+  
   interval_col <- paste0("interval_from_", prefix, "_stop_date")
   visits[[interval_col]] <- as.numeric(visits$Date_Of_Visit - visits[[paste0(prefix, "_Stop.Date_ffill")]])
   visits[[interval_col]] <- pmax(visits[[interval_col]], 0)
-
+  
   visits
 }
 
 #' @description Linear dose->score mapping used for Aza / MMF / Methotrexate:
 #' score = min_score for dose<=min_dose, max_score for dose>=max_dose,
 #' linear in between.
- #' @title linear_dose_score
+#' @title linear_dose_score
 #' @param dose dataframe 
 #' @param min_dose minimal dose
 #' @param max_dose maximal dose
@@ -726,14 +830,15 @@ merge_continuous_medication <- function(visits, conmed, drug_name, prefix) {
 #' @param max_score maximal score
 linear_dose_score <- function(dose, min_dose, max_dose, min_score, max_score) {
   score <- ifelse(dose <= min_dose, min_score,
-            ifelse(dose >= max_dose, max_score,
-                   min_score + (dose - min_dose) / (max_dose - min_dose) * (max_score - min_score)))
+                  ifelse(dose >= max_dose, max_score,
+                         min_score + (dose - min_dose) / (max_dose - min_dose) * (max_score - min_score)))
   score[is.na(dose)] <- NA_real_
   score
 }
 
+
 # -----------------------------------------------------------------------------
-# 4. PER-DRUG PIPELINES
+# 5. PER-DRUG PIPELINES
 #    Each function takes the running visit-level data frame and returns it
 #    with new score column(s) attached. Numeric parameters and dose-combine
 #    sequences are transcribed directly from the notebook.
@@ -768,8 +873,8 @@ run_mtp_pipeline <- function(data1, IV) {
   max_dose=as.numeric(substr(a, 5, 6))
 
   doses <- 1:max_dose
-  df <- compute_days_since_dose(df, "mtp", doses)
-  df <- age_adjust_iv_doses(df, "mtp", doses)
+  df <- compute_days_since_dose(df, "mtp", max_dose)
+  df <- age_adjust_iv_doses(df, "mtp", max_dose)
 
   sp <- build_sigmoid_params(A1 = 0.40, A2 = 0.80, dose1 = 250, dose2 = 3000,
                               d1 = 15, d2 = 21, vanish1 = 21, vanish2 = 30)
@@ -810,8 +915,8 @@ run_cyc_iv_pipeline <- function(mtp_with_intervals, IV) {
   
   doses <- 1:max_dose
   df <- compute_days_since_dose(df, "cyc", doses)
-  df <- age_adjust_iv_doses(df, "cyc", doses)
-  df <- lymph_adjust_cyc_iv(df, doses)
+  df <- age_adjust_iv_doses(df, "cyc", max_dose)
+  df <- lymph_adjust_cyc_iv(df, max_dose)
 
   sp <- build_sigmoid_params(A1 = 0.60, A2 = 0.90, dose1 = 150, dose2 = 8000,
                               d1 = 40, d2 = 80, vanish1 = 60, vanish2 = 110)
@@ -857,7 +962,7 @@ run_rtx_pipeline <- function(rtx_with_intervals, IV) {
   
   doses <- 1:max_dose
   df <- compute_days_since_dose(df, "rtx", doses)
-  df <- age_adjust_iv_doses(df, "rtx", doses)
+  df <- age_adjust_iv_doses(df, "rtx", max_dose)
 
   sp <- build_sigmoid_params(A1 = 0.70, A2 = 0.85, dose1 = 500, dose2 = 2000,
                               d1 = 160, d2 = 200, vanish1 = 240, vanish2 = 300)
@@ -867,6 +972,8 @@ run_rtx_pipeline <- function(rtx_with_intervals, IV) {
   itis_cols <- paste0("rtx_dose", setdiff(doses, 8), "_ISI_score")
   df <- cumulative_ITIS(df, itis_cols, "RTX_IV_ISI_score")
   df$RTX_IV_ISI_score[is.na(df$RTX_IV_ISI_score)] <- 0
+  
+  df <- apply_cd19_adjustment_rtx(df)
   df
 }
 
