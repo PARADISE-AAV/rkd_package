@@ -4,10 +4,10 @@
 \alias{lymph_adjust_cyc_iv}
 \title{Lymphocyte adjustment of IV cyclophosphamide doses}
 \usage{
-lymph_adjust_cyc_iv(df, n_max = 17)
+lymph_adjust_cyc_iv(df, n_max)
 }
 \arguments{
-\item{df}{Data frame containing \code{Date_Of_Visit}, \code{lymphocyte_count} and the
+\item{df}{Data frame containing \code{Date_Of_Visit}, \code{Lymphocyte.count.x10.9.L} and the
 columns \verb{cyc_<n>_dose_date} and \verb{cyc_<n>_dose_value}.}
 
 \item{n_max}{Integer scalar, highest dose number to look for. Default 17.}
@@ -25,7 +25,7 @@ after \code{\link[=age_adjust_iv_doses]{age_adjust_iv_doses()}}.
 \examples{
 d <- data.frame(
   Date_Of_Visit    = as.Date("2024-02-01"),
-  lymphocyte_count = 0.2,
+  Lymphocyte.count.x10.9.L = 0.2,
   cyc_1_dose_date  = as.Date("2024-01-15"),
   cyc_1_dose_value = 1000
 )
