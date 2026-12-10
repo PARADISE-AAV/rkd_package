@@ -19,9 +19,3 @@ adjust_mmf(df)
 Age adjustment (\code{\link[=age_adjust_mult]{age_adjust_mult()}}), then lymphocyte adjustment
 (\code{\link[=lymph_adjust_mult]{lymph_adjust_mult()}}), then clamped to 125-4000 mg.
 }
-\examples{
-d <- data.frame(`Dose_Mycophenolate mofetil - UATC/L04AA06` = 1000,
-                Age_Encounters = 70, Lymphocyte.count.x10.9.L = 0.5,
-                check.names = FALSE)
-adjust_mmf(d)$mmf_relative_dose2
-}
