@@ -18,8 +18,3 @@ Age adjustment only (no lymphocyte adjustment). The dose is multiplied by
 50 (age 65-73), 100 (age 74-82) or 150 (age > 82), then clamped to 0.35-5.
 As a consequence every patient aged 65 or over ends at the upper bound of 5.
 }
-\examples{
-d <- data.frame(`Dose_Methotrexate - UATC/L01BA01` = c(0.5, 0.5),
-                Age_Encounters = c(50, 70), check.names = FALSE)
-adjust_meth(d)$Meth_relative_dose
-}
