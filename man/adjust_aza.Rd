@@ -8,7 +8,7 @@ adjust_aza(df)
 }
 \arguments{
 \item{df}{Data frame containing \code{Dose_Azathioprine - UATC/L04AX01},
-\code{Age_Encounters} and \code{lymphocyte_count}.}
+\code{Age_Encounters} and \code{Lymphocyte.count.x10.9.L}.}
 }
 \value{
 \code{df} with a new column \code{aza_absolute_dose}.
@@ -19,7 +19,7 @@ adjustment (\code{\link[=lymph_adjust_add]{lymph_adjust_add()}}), then clamped t
 }
 \examples{
 d <- data.frame(`Dose_Azathioprine - UATC/L04AX01` = 100,
-                Age_Encounters = 80, lymphocyte_count = 0.2,
+                Age_Encounters = 80, Lymphocyte.count.x10.9.L = 0.2,
                 check.names = FALSE)
 adjust_aza(d)$aza_absolute_dose
 }
