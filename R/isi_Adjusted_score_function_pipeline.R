@@ -399,11 +399,6 @@ apply_cd19_adjustment_rtx <- function(
 #'   `Age_Encounters` and `Lymphocyte.count.x10.9.L`.
 #'
 #' @return `df` with a new column `cyc_oral_relative_dose`.
-#' @examples
-#' d <- data.frame(`Dose_Cyclophosphamide - UATC/L01AA01` = 100,
-#'                 Age_Encounters = 70, Lymphocyte.count.x10.9.L = 0.5,
-#'                 check.names = FALSE)
-#' adjust_cyc_oral(d)$cyc_oral_relative_dose
 #' @export
 adjust_cyc_oral <- function(df) {
   dose <- suppressWarnings(
@@ -449,11 +444,6 @@ adjust_aza <- function(df) {
 #'
 #' @return `df` with new columns `mmf_relative_dose` (age-adjusted only) and
 #'   `mmf_relative_dose2` (age- and lymphocyte-adjusted, clamped).
-#' @examples
-#' d <- data.frame(`Dose_Mycophenolate mofetil - UATC/L04AA06` = 1000,
-#'                 Age_Encounters = 70, Lymphocyte.count.x10.9.L = 0.5,
-#'                 check.names = FALSE)
-#' adjust_mmf(d)$mmf_relative_dose2
 #' @export
 adjust_mmf <- function(df) {
   dose <- suppressWarnings(
@@ -475,10 +465,6 @@ adjust_mmf <- function(df) {
 #'   `Age_Encounters`.
 #'
 #' @return `df` with a new column `Meth_relative_dose`.
-#' @examples
-#' d <- data.frame(`Dose_Methotrexate - UATC/L01BA01` = c(0.5, 0.5),
-#'                 Age_Encounters = c(50, 70), check.names = FALSE)
-#' adjust_meth(d)$Meth_relative_dose
 #' @importFrom dplyr case_when
 #' @export
 adjust_meth <- function(df) {
