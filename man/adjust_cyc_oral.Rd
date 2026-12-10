@@ -8,7 +8,7 @@ adjust_cyc_oral(df)
 }
 \arguments{
 \item{df}{Data frame containing \code{Dose_Cyclophosphamide - UATC/L01AA01},
-\code{Age_Encounters} and \code{lymphocyte_count}.}
+\code{Age_Encounters} and \code{Lymphocyte.count.x10.9.L}.}
 }
 \value{
 \code{df} with a new column \code{cyc_oral_relative_dose}.
@@ -20,7 +20,7 @@ Age adjustment (\code{\link[=age_adjust_mult]{age_adjust_mult()}}) followed by l
 }
 \examples{
 d <- data.frame(`Dose_Cyclophosphamide - UATC/L01AA01` = 100,
-                Age_Encounters = 70, lymphocyte_count = 0.5,
+                Age_Encounters = 70, Lymphocyte.count.x10.9.L = 0.5,
                 check.names = FALSE)
 adjust_cyc_oral(d)$cyc_oral_relative_dose
 }
