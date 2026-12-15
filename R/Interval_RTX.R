@@ -21,7 +21,7 @@
 
 CPD_Interval_RTX = function (merge_data, IV_Therapy){
   
-  Ritu <- IV_Therapy [which(IVTherapy$IV.therapy == "Rituximab - UATC/L01XC02 -- Mabthera"| IVTherapy$IV.therapy == "Rituximab - UATC/L01XC02 -- Ruxience" | IVTherapy$IV.therapy == "Rituximab - UATC/L01XC02 -- Truxima") , ]
+  Ritu <- IV_Therapy [which(IV_Therapy$IV.therapy == "Rituximab - UATC/L01XC02 -- Mabthera"| IV_Therapy$IV.therapy == "Rituximab - UATC/L01XC02 -- Ruxience" | IV_Therapy$IV.therapy == "Rituximab - UATC/L01XC02 -- Truxima") , ]
   Ritu=Ritu[order(Ritu$RKD.ID,Ritu$Date.of.IV.therapy),]
   colnames(merge_data)[2]="Date.Of.Visit"
   merged_frame_Ritu <-fuzzy_left_join(
