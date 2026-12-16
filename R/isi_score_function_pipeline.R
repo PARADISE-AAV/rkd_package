@@ -464,7 +464,7 @@ run_mtp_pipeline <- function(data1, IV) {
   #df <- apply_rename_plan(df, "mtp", list(c(13,13)))
   df <- update_iv_doses(df, "mtp", max_days = 10)
   df <- drop_all_na_columns(df)
-  a=colnames(df)[ncol(df)-1]
+  a=colnames(df)[ncol(df)]
   max_dose=as.numeric(substr(a, 5, 6))
 
   doses <- 1:max_dose
