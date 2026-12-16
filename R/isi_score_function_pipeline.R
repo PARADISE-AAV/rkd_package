@@ -166,6 +166,7 @@ reorder_iv_columns <- function(df, prefix, extra_suffixes = character(0)) {
 #' 
 
 
+
 update_iv_doses <- function(df, prefix, max_days) {
   
   dose_dates <- grep(
@@ -184,6 +185,7 @@ update_iv_doses <- function(df, prefix, max_days) {
   if (length(dose_dates) < 2) return(df)
   
   df[dose_dates] <- lapply(df[dose_dates], as.Date)
+  
   df[dose_values] <- lapply(
     df[dose_values],
     function(x) suppressWarnings(as.numeric(x))
@@ -196,7 +198,7 @@ update_iv_doses <- function(df, prefix, max_days) {
       for (r in seq_len(nrow(g))) {
         
         base_idx <- NA_integer_
-        last_date <- as.Date(NA)
+        mtp_decay_date <- as.Date(NA)
         
         for (i in seq_along(dose_dates)) {
           
@@ -209,11 +211,14 @@ update_iv_doses <- function(df, prefix, max_days) {
           # First administration
           if (is.na(base_idx)) {
             base_idx <- i
-            last_date <- current_date
+            mtp_decay_date <- current_date
             next
           }
           
-          interval_days <- as.numeric(current_date - last_date)
+          # Calculate interval from last administration
+          interval_days <- as.numeric(
+            current_date - mtp_decay_date
+          )
           
           if (!is.na(interval_days) &&
               interval_days >= 0 &&
@@ -228,14 +233,15 @@ update_iv_doses <- function(df, prefix, max_days) {
             # Blank current dose
             g[[dose_dates[i]]][r] <- as.Date(NA)
             g[[dose_values[i]]][r] <- NA_real_
-              
-              # Keep the last administration date for comparison
-              last_date <- current_date
-              
+            
+            # Update last administration date
+            mtp_decay_date <- current_date
+            
           } else {
+            
             # Start a new group of doses
             base_idx <- i
-            last_date <- current_date
+            mtp_decay_date <- current_date
           }
         }
       }
@@ -244,6 +250,7 @@ update_iv_doses <- function(df, prefix, max_days) {
     }) %>%
     ungroup()
 }
+
 
 
 
