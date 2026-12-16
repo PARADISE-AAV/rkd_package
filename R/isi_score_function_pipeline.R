@@ -167,6 +167,7 @@ reorder_iv_columns <- function(df, prefix, extra_suffixes = character(0)) {
 
 
 
+
 update_iv_doses <- function(df, prefix, max_days) {
   
   dose_dates <- grep(
@@ -180,6 +181,8 @@ update_iv_doses <- function(df, prefix, max_days) {
   )
   
   dose_dates <- dose_dates[order(dose_numbers)]
+  dose_numbers <- sort(dose_numbers)
+  
   dose_values <- sub("_dose_date$", "_dose_value", dose_dates)
   
   if (length(dose_dates) < 2) return(df)
@@ -191,6 +194,13 @@ update_iv_doses <- function(df, prefix, max_days) {
     function(x) suppressWarnings(as.numeric(x))
   )
   
+  # Create one decay date column per dose
+  decay_dates <- paste0(prefix, "_", dose_numbers, "_mtp_decay_date")
+  
+  for (col in decay_dates) {
+    df[[col]] <- as.Date(NA)
+  }
+  
   df %>%
     group_by(RKD.ID) %>%
     group_modify(function(g, key) {
@@ -198,7 +208,7 @@ update_iv_doses <- function(df, prefix, max_days) {
       for (r in seq_len(nrow(g))) {
         
         base_idx <- NA_integer_
-        mtp_decay_date <- as.Date(NA)
+        last_admin_date <- as.Date(NA)
         
         for (i in seq_along(dose_dates)) {
           
@@ -208,16 +218,17 @@ update_iv_doses <- function(df, prefix, max_days) {
           
           current_value <- g[[dose_values[i]]][r]
           
-          # First administration
           if (is.na(base_idx)) {
+            
             base_idx <- i
-            mtp_decay_date <- current_date
+            last_admin_date <- current_date
+            g[[decay_dates[base_idx]]][r] <- current_date
+            
             next
           }
           
-          # Calculate interval from last administration
           interval_days <- as.numeric(
-            current_date - mtp_decay_date
+            current_date - last_admin_date
           )
           
           if (!is.na(interval_days) &&
@@ -230,18 +241,20 @@ update_iv_doses <- function(df, prefix, max_days) {
               (if (is.na(g[[base_value]][r])) 0 else g[[base_value]][r]) +
               (if (is.na(current_value)) 0 else current_value)
             
-            # Blank current dose
+            # Blank combined dose
             g[[dose_dates[i]]][r] <- as.Date(NA)
             g[[dose_values[i]]][r] <- NA_real_
             
-            # Update last administration date
-            mtp_decay_date <- current_date
+            # Update decay date of the base dose
+            last_admin_date <- current_date
+            g[[decay_dates[base_idx]]][r] <- current_date
             
           } else {
             
-            # Start a new group of doses
+            # Start a new dose sequence
             base_idx <- i
-            mtp_decay_date <- current_date
+            last_admin_date <- current_date
+            g[[decay_dates[base_idx]]][r] <- current_date
           }
         }
       }
@@ -250,7 +263,6 @@ update_iv_doses <- function(df, prefix, max_days) {
     }) %>%
     ungroup()
 }
-
 
 
 
@@ -452,7 +464,7 @@ run_mtp_pipeline <- function(data1, IV) {
   #df <- apply_rename_plan(df, "mtp", list(c(13,13)))
   df <- update_iv_doses(df, "mtp", max_days = 10)
   df <- drop_all_na_columns(df)
-  a=colnames(df)[ncol(df)]
+  a=colnames(df)[ncol(df)-1]
   max_dose=as.numeric(substr(a, 5, 6))
 
   doses <- 1:max_dose
