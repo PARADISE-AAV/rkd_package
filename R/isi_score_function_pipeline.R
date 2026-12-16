@@ -195,7 +195,7 @@ update_iv_doses <- function(df, prefix, max_days) {
   )
   
   # Create one decay date column per dose
-  decay_dates <- paste0(prefix, "_", dose_numbers, "_mtp_decay_date")
+  decay_dates <- paste0(prefix, "_", dose_numbers, "_decay_date")
   
   for (col in decay_dates) {
     df[[col]] <- as.Date(NA)
@@ -302,7 +302,7 @@ drop_all_na_columns <- function(df) {
 #' 
 compute_days_since_dose <- function(df, prefix, doses) {
   for (n in doses) {
-    dc <- paste0(prefix, "_", n, "_dose_date")
+    dc <- paste0(prefix, "_", n, "_decay_date")
     if (dc %in% names(df)) {
       newcol <- paste0("days_visit_minus_", prefix, n)
       df[[newcol]] <- as.numeric(as.Date(df$Date_Of_Visit) - as.Date(df[[dc]]))
